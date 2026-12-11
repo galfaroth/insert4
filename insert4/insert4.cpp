@@ -74,9 +74,7 @@ enum { LIST_COUNT = sizeof LIST };
 
 static const char LOG_FILE[] = "op1f/insert4.cpp";
 static const char KEPT[] = "insert4_fx";
-enum { PERIOD_MS = 10000, TRACKS = 8, STOCK_TRACKS = 4, EXT_TRACKS = TRACKS - STOCK_TRACKS, SLOTS = 2, PLACES = TRACKS * SLOTS, WORDS = 8, FULL = 1024, TRACK_WORDS = 128, AMOUNT_MOST = 64 };
-enum { KEPT_VERSION = 3, KEPT_PLACE = 5 + WORDS, KEPT_V1_WORDS = 1 + STOCK_TRACKS * 4, KEPT_V2_WORDS = 1 + STOCK_TRACKS * 2 + STOCK_TRACKS * SLOTS * KEPT_PLACE,
-       KEPT_WORDS = 1 + TRACKS * 2 + PLACES * KEPT_PLACE };
+enum { PERIOD_MS = 10000, TRACKS = 8, STOCK_TRACKS = 4, EXT_TRACKS = TRACKS - STOCK_TRACKS, SLOTS = 4, SLOT_BITS = 2, SLOT_MASK = SLOTS - 1, PLACES = TRACKS * SLOTS, WORDS = 8, FULL = 1024, TRACK_WORDS = 128, AMOUNT_MOST = 64 };
 enum { BLOCK_CYCLES = 590000, LATE_MOST = 32 * BLOCK_CYCLES, LATE_SHED = 3 * BLOCK_CYCLES, SHED_REST = 32, GAP = 8 * BLOCK_CYCLES, NEAR_CLIP = 1 << 30 };
 enum { KEY_HELP = 0, MODE_TAPE = 2, SCREEN_TAPE = 27, TAP_MS = 350, KNOBS = 4, PRESS0 = 61, CLICK0 = 54, SAVE_MS = 400, OPEN_MS = 40, OPEN_MOST_MS = 1000 };
 enum { BLUE_K = 0, OCHRE_K = 1, GREY_K = 2, RED_K = 3, STEP = 1024, LIST_DETENTS = 1, AMOUNT_COARSE = 2 };
@@ -93,7 +91,7 @@ extern "C" i32 __attribute__((weak)) op1f_ext_share[EXT_TRACKS][TRACK_WORDS] asm
 extern "C" volatile u32 __attribute__((weak)) op1f_ext_share_blocks asm("op1f_ext_share_blocks");
 extern "C" volatile u32 __attribute__((weak)) op1f_ext_share_at[EXT_TRACKS] asm("op1f_ext_share_at");
 static inline int tracks_here() { return &op1f_ext_share_blocks && &op1f_ext_share_at && &op1f_ext_share ? TRACKS : STOCK_TRACKS; }
-static inline int place_here(int p) { return (p >> 1) < tracks_here(); }
+static inline int place_here(int p) { return (p >> SLOT_BITS) < tracks_here(); }
 
 extern "C" const Op1fCard op1f_card_insert4 OP1F_NAMED("op1f_card_insert4");
 extern "C" void op1f_insert4_block() OP1F_NAMED("op1f_insert4_block");
@@ -342,7 +340,7 @@ static u8 counted[PLACES];                              // the place played with
 
 // The place plays: its track is here, its chain on, the slot not bypassed, both amounts above zero, an effect in it.
 static int in_use(int p) {
-    const Chain* c = &chain[p >> 1];
+    const Chain* c = &chain[p >> SLOT_BITS];
     return place_here(p) && want[p].type && c->on && c->amount > 0 && !want[p].bypass && want[p].amount > 0;
 }
 
@@ -367,7 +365,7 @@ static int cost_now(int except) {
 // A pick fits when the other places' cost, as declared or as insert has run of late (whichever is more), and the new
 // effect's stay within the budget: a running chain that costs more than it declares leaves less room.
 static int fits(int p, int type) {
-    const Chain* c = &chain[p >> 1];
+    const Chain* c = &chain[p >> SLOT_BITS];
     if (!c->on || c->amount <= 0 || want[p].bypass || want[p].amount <= 0) return 1;   // it does not play yet: it counts when it does
     int others = cost_now(p);
     int seen = (int)recent_most - (!over[p] && in_use(p) ? cost_of(want[p].type) : 0);
@@ -395,7 +393,7 @@ static void budget_frame() {
         if (cost && !now) sum += cost;
         if (now != was) {
             over[p] = now;
-            op1f_log(3, LOG_FILE, 26, "insert budget: track %d slot %c %s (%d cycles; %d of %d before it)", (p >> 1) + 1, 'A' + (p & 1),
+            op1f_log(3, LOG_FILE, 26, "insert budget: track %d slot %c %s (%d cycles; %d of %d before it)", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK),
                      now ? "past the budget: passes the sound" : "within the budget again", cost, sum - (now ? 0 : cost), (int)BUDGET);
         }
     }
@@ -407,7 +405,7 @@ static void pack_places_frame() {
         if (pack_slot[p] && (!is_pack(want[p].type) || over[p] || !place_here(p))) {
             pack_slot[p] = 0;
             placed_key[p] = 0;
-            op1f_log(3, LOG_FILE, 28, "insert packs: track %d slot %c gives its rack place back", (p >> 1) + 1, 'A' + (p & 1));
+            op1f_log(3, LOG_FILE, 28, "insert packs: track %d slot %c gives its rack place back", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK));
         }
     int used = rack_used();
     for (int p = 0; p < PLACES; ++p) {
@@ -416,7 +414,7 @@ static void pack_places_frame() {
             if (!(used & (1 << w))) {
                 used |= 1 << w;
                 pack_slot[p] = w + 1;
-                op1f_log(3, LOG_FILE, 29, "insert packs: track %d slot %c takes rack place %d", (p >> 1) + 1, 'A' + (p & 1), w);
+                op1f_log(3, LOG_FILE, 29, "insert packs: track %d slot %c takes rack place %d", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK), w);
                 break;
             }
     }
@@ -468,7 +466,7 @@ static void stock_frame() {
                 k->pending = 0;
                 asm volatile("" ::: "memory");
                 k->obj = b;
-                op1f_log(3, LOG_FILE, 23, "insert stock: track %d slot %c type %d published (%d warm blocks left)", (p >> 1) + 1, 'A' + (p & 1), wanted, k->warm_left);
+                op1f_log(3, LOG_FILE, 23, "insert stock: track %d slot %c type %d published (%d warm blocks left)", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK), wanted, k->warm_left);
             }
             continue;
         }
@@ -482,7 +480,7 @@ static void stock_frame() {
         else if (stock_regions <= 0 || !region_take(p)) {
             k->type = -1;
             static int said_none;
-            if (!said_none) { said_none = 1; op1f_log(2, LOG_FILE, 22, "insert stock: no region free for track %d slot %c", (p >> 1) + 1, 'A' + (p & 1)); }
+            if (!said_none) { said_none = 1; op1f_log(2, LOG_FILE, 22, "insert stock: no region free for track %d slot %c", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK)); }
             continue;
         }
         if (kind == KIND_DELAY || kind == KIND_CWO) { u32* r = (u32*)k->region; for (u32 i = 0; i < 262144u / 4; ++i) r[i] = 0; }
@@ -502,7 +500,7 @@ static void stock_frame() {
         ++stock_builds;
         if (needs_warm(wanted)) { k->pending = b; k->warm_left = WARM_BLOCKS; }
         else { asm volatile("" ::: "memory"); k->obj = b; }
-        op1f_log(3, LOG_FILE, 21, "insert stock: track %d slot %c built type %d (kind %d) at %p", (p >> 1) + 1, 'A' + (p & 1), wanted, kind, b);
+        op1f_log(3, LOG_FILE, 21, "insert stock: track %d slot %c built type %d (kind %d) at %p", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK), wanted, kind, b);
     }
 }
 
@@ -633,6 +631,20 @@ static void mix(i32* sum, const i32* const* dry, const i32* const* wet, int here
 }
 static i32 silence[TRACK_WORDS];                        // the dry output of a track 5 to 8 that added nothing this block
 
+// Live bounce (insert4, from trackfx 30): a marked track's sound after its chain leaves the tape's mix and goes to the
+// stage after the synth (level 6, OP1F_AT_INSTRUMENT, host 0), where the tape records the instrument. Recorded on another
+// track, it takes whatever the knobs do meanwhile. The mixer's hook writes bounce_acc each block; the stage adds it once.
+static volatile u32 bounce_mask;                        // bit t: track t goes to the recording
+static i32 bounce_acc[TRACK_WORDS];
+static volatile u32 bounce_full, bounce_blocks, bounce_staged;
+extern "C" void insert4_bounce(const Op1fBlock* now) OP1F_NAMED("insert4_bounce");
+extern "C" void insert4_bounce(const Op1fBlock* now) {
+    if (now->host != 0 || now->frames != (unsigned)SAMPLES || !bounce_full) return;
+    for (int i = 0; i < SAMPLES; ++i) { now->left[i] = add_s(now->left[i], bounce_acc[i]); now->right[i] = add_s(now->right[i], bounce_acc[SAMPLES + i]); }
+    bounce_full = 0;
+    bounce_staged = bounce_staged + 1;
+}
+
 static void forget(Slot* s) {
     for (int k = 0; k < FX_STATE; ++k) s->state[0][k] = s->state[1][k] = 0;
 }
@@ -665,6 +677,7 @@ extern "C" void op1f_insert4_block() {
     int fresh = watch(start);
     int target[PLACES], chain_target[TRACKS], work = 0;
     int here = tracks_here();
+    u32 bounced = bounce_mask & ((1u << here) - 1u);
     for (int t = 0; t < TRACKS; ++t) {
         if (t >= here) chain_now[t] = 0;                // no 8 tracks: tracks 5 to 8 are not played
         chain_target[t] = t < here && chain[t].on ? held_to(chain[t].amount, AMOUNT_MOST) << 4 : 0;
@@ -679,6 +692,7 @@ extern "C" void op1f_insert4_block() {
             if (fresh) forget(sl);
         }
     }
+    if (bounced) work = 1;                              // a bounced track leaves the mix, chain or not
     if (!work) {                                        // all silent: nothing is written; the chains' amounts settle
         for (int t = 0; t < TRACKS; ++t) chain_now[t] = chain_target[t];
         u32 r = recent_most;                            // and insert's most of late decays as it does after a block of work
@@ -736,6 +750,20 @@ extern "C" void op1f_insert4_block() {
             wet[side][t] = x[side];
         }
         chain_now[t] = glide(chain_now[t], chain_target[t]);
+    }
+    if (bounced) {                                      // the bounced tracks' sound to the stage, out of the mix
+        for (int i = 0; i < TRACK_WORDS; ++i) bounce_acc[i] = 0;
+        for (int t = 0; t < here; ++t) {
+            if (!(bounced >> t & 1u)) continue;
+            for (int side = 0; side < 2; ++side) {
+                const i32* w = wet[side][t];
+                i32* a = bounce_acc + side * SAMPLES;
+                for (int i = 0; i < SAMPLES; ++i) a[i] = add_s(a[i], w[i]);
+                wet[side][t] = silence;                 // in the sums: the dry taken out, nothing put in
+            }
+        }
+        bounce_full = 1;
+        bounce_blocks = bounce_blocks + 1;
     }
     if ((loud | sums_all()) >= (i32)NEAR_CLIP) {
         ++exact;
@@ -821,7 +849,7 @@ static int fxpage_open(int p) {
     fxpage_place = p;
     fxpage_screen = (int)scr;
     fxpage_request();
-    op1f_log(3, LOG_FILE, 31, "insert fxpage: track %d slot %c type %d: screen %u asked", (p >> 1) + 1, 'A' + (p & 1), st, scr);
+    op1f_log(3, LOG_FILE, 31, "insert fxpage: track %d slot %c type %d: screen %u asked", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK), st, scr);
     return 1;
 }
 
@@ -848,6 +876,7 @@ enum { EVENTS = 64 };
 static KnobEvent ring[EVENTS];
 static volatile u32 written;
 static volatile int taps;                               // short presses of the help key over the tape or insert's page
+static volatile int shift_taps;                         // shift + help over insert's page: the chain's controls
 static volatile int page_ends;                          // short presses of the help key over a unit's page
 static volatile int fx_turn[2][KNOBS];                  // turns over a unit's page: [0] plain, [1] with shift; 1024 a step
 static u32 tap_ms;
@@ -863,6 +892,11 @@ static inline int knob_key(u32 what, u32 key) {
 
 extern "C" int insert4_input(const Op1fInput* e) {
     if (e->bytes < 36u) return 0;
+    if ((e->what == (u32)OP1F_DOWN_SHIFT || (e->what == (u32)OP1F_DOWN && e->shift)) && e->key == (u32)KEY_HELP && e->mine) {
+        shift_taps = shift_taps + 1;                    // insert4: over insert's page, shift + help: the chain's controls
+        tap = 0;
+        return 1;
+    }
     if (e->what == (u32)OP1F_DOWN && e->key == (u32)KEY_HELP) {
         tap = e->mode == (u32)MODE_TAPE || e->mine;
         tap_ms = op1f_ms();
@@ -907,25 +941,8 @@ extern "C" void insert4_changed(unsigned where, unsigned which, unsigned how) {
 }
 
 static char text[OP1F_VALUE_MOST];
-static int numbers[KEPT_WORDS];
 static int have_tape, dirty;
 static u32 dirty_ms;
-
-// The whole numbers of "[1,2,...]", 0 to 65535: answers how many, or -1 for anything else.
-static int read_numbers(const char* p, int* out, int room_) {
-    int n = 0;
-    if (*p++ != '[') return -1;
-    for (;;) {
-        while (*p == ' ') ++p;
-        int v = 0, digits = 0;
-        while (*p >= '0' && *p <= '9') { if (v > 6553) return -1; v = v * 10 + (*p++ - '0'); ++digits; }
-        if (!digits || v > 65535 || n >= room_) return -1;
-        out[n++] = v;
-        while (*p == ' ') ++p;
-        if (*p == ']') return n;
-        if (*p++ != ',') return -1;
-    }
-}
 
 static char* put_number(char* p, u32 v) {
     static const u32 TENS[5] = { 10000, 1000, 100, 10, 1 };
@@ -981,7 +998,7 @@ static void load_words(int p, const int* kept) {
         want[p].words[i] = x;
     }
     if (moved)
-        op1f_log(2, LOG_FILE, 6, "insert: track %d slot %c: the tape's words %d %d %d %d %d %d %d %d held to %d %d %d %d %d %d %d %d", (p >> 1) + 1, 'A' + (p & 1),
+        op1f_log(2, LOG_FILE, 6, "insert: track %d slot %c: the tape's words %d %d %d %d %d %d %d %d held to %d %d %d %d %d %d %d %d", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK),
                  kept[0], kept[1], kept[2], kept[3], kept[4], kept[5], kept[6], kept[7],
                  (int)(want[p].words[0] >> 16), (int)(want[p].words[1] >> 16), (int)(want[p].words[2] >> 16), (int)(want[p].words[3] >> 16),
                  (int)(want[p].words[4] >> 16), (int)(want[p].words[5] >> 16), (int)(want[p].words[6] >> 16), (int)(want[p].words[7] >> 16));
@@ -1040,64 +1057,101 @@ static void read_kept_texts(const char* c) {
     }
 }
 
+// insert4's form of "insert4_fx" (version 1): [1,"<chains>","<places>"]. The chains: each of the eight tracks' amount (two
+// hex digits) and on (one). The places: only those that hold an effect, each 44 hex digits: the place (2), the type (3),
+// a (2), b (2), the amount (2), bypass (1) and the eight words (4 each). Insert's own list of numbers for every place
+// would pass the base's 2,048 bytes a value with 32 places, and take most of the tape's 4 KiB that every pack shares.
+enum { KEPT4_VERSION = 1, CHAIN_HEX = 3, PLACE_HEX = 2 + 3 + 2 + 2 + 2 + 1 + 4 * WORDS };
+static int kept_chain[TRACKS][2];
+static int kept_place[PLACES][1 + 5 + WORDS];          // the place, then type, a, b, amount, bypass and the words
+
+static int hex_digit(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
+static int hex_at(const char* p, int digits) {         // -1 for anything but that many hex digits
+    int v = 0;
+    for (int i = 0; i < digits; ++i) { int d = hex_digit(p[i]); if (d < 0) return -1; v = (v << 4) | d; }
+    return v;
+}
+static char* put_hex(char* p, u32 v, int digits) {
+    static const char H[] = "0123456789abcdef";
+    for (int i = digits - 1; i >= 0; --i) *p++ = H[(v >> (4 * i)) & 15u];
+    *p = 0;
+    return p;
+}
+
+// Reads insert4's form into kept_chain and kept_place: answers how many places, or -1 for anything else.
+static int read_kept(const char* p) {
+    if (*p++ != '[') return -1;
+    int version = 0, digits = 0;
+    while (*p >= '0' && *p <= '9' && digits < 5) { version = version * 10 + (*p++ - '0'); ++digits; }
+    if (!digits || version != KEPT4_VERSION || *p++ != ',' || *p++ != '"') return -1;
+    for (int t = 0; t < TRACKS; ++t, p += CHAIN_HEX) {
+        int a = hex_at(p, 2), on = hex_at(p + 2, 1);
+        if (a < 0 || on < 0) return -1;
+        kept_chain[t][0] = a; kept_chain[t][1] = on;
+    }
+    if (*p++ != '"' || *p++ != ',' || *p++ != '"') return -1;
+    int n = 0;
+    while (*p != '"') {
+        if (n >= PLACES) return -1;
+        static const int WIDTH[6] = { 2, 3, 2, 2, 2, 1 };
+        int* w = kept_place[n];
+        for (int i = 0; i < 6; ++i) { if ((w[i] = hex_at(p, WIDTH[i])) < 0) return -1; p += WIDTH[i]; }
+        for (int i = 0; i < WORDS; ++i, p += 4) if ((w[6 + i] = hex_at(p, 4)) < 0) return -1;
+        if (w[0] >= PLACES) return -1;
+        ++n;
+    }
+    return p[1] == ']' ? n : -1;
+}
+
+// One place from the tape: w is its type, a, b, amount, bypass and eight words.
+static void load_place(int p, const int* w) {
+    if (is_pack(w[0])) {                                // a pack's effect: by number while its name matches, else by name
+        u32 sum = (u32)w[5 + NAME_WORD];
+        const Op1fRackEntry* e = rack_entry((unsigned)(w[0] - PACK0));
+        int type = 0;
+        if (pack_usable(e) && name_sum(e->effect->head.name) == sum) type = w[0];
+        else {
+            unsigned count = 0;
+            const Op1fRackEntry* f = rack_list(&count);
+            for (unsigned i = 0; f && i < count; ++i, f = (const Op1fRackEntry*)((const char*)f + f->bytes))
+                if (pack_usable(f) && name_sum(f->effect->head.name) == sum) { type = PACK0 + (int)f->id; break; }
+        }
+        set_effect(p, type);
+        if (type) {
+            const Op1fEffect* fe = rack_entry((unsigned)(type - PACK0))->effect;
+            for (unsigned i = 0; i < fe->count; ++i) {
+                int span = fe->params[i].high - fe->params[i].low;
+                want[p].words[i] = (u32)held_to(w[5 + i], span) << 16;
+            }
+        }
+        want[p].amount = held_to(w[3], AMOUNT_MOST);
+        want[p].bypass = w[4] != 0;
+        return;
+    }
+    set_effect(p, w[0] < (int)EFFECT_COUNT ? w[0] : 0);
+    want[p].a = held_to(w[1], EFFECTS[want[p].type].most_a);
+    want[p].b = held_to(w[2], EFFECTS[want[p].type].most_b);
+    want[p].amount = held_to(w[3], AMOUNT_MOST);
+    want[p].bypass = w[4] != 0;
+    if (EFFECTS[want[p].type].stock >= 0) load_words(p, w + 5);
+}
+
 static void tape_load() {
     u32 told = load_told;
     if (!told) return;
     int got = op1f_value_get(&op1f_card_insert4, OP1F_KEEP_TAPE, 0, KEPT, text, sizeof text);
     if (got == OP1F_NOT_NOW) return;                    // asked again at the next frame
     if (load_told == told) load_told = 0;
-    int* v = numbers;
-    int n = got >= 0 ? read_numbers(text, v, KEPT_WORDS) : -1;
+    int n = got >= 0 ? read_kept(text) : -1;
     all_off();
     have_tape = got >= 0 || got == OP1F_NO_FILE;
     dirty = 0;
-    if (n == KEPT_V1_WORDS && v[0] == 1)
-        for (int t = 0; t < STOCK_TRACKS; ++t) {
-            const int* w = v + 1 + 4 * t;
-            int p = t * SLOTS;
-            set_effect(p, w[0] < (int)EFFECT_COUNT ? w[0] : 0);         // an effect of a later version: off
-            want[p].a = held_to(w[1], EFFECTS[want[p].type].most_a);
-            want[p].b = held_to(w[2], EFFECTS[want[p].type].most_b);
-            want[p].amount = held_to(w[3], AMOUNT_MOST);
+    if (n >= 0) {
+        for (int t = 0; t < TRACKS; ++t) {
+            chain[t].amount = held_to(kept_chain[t][0], AMOUNT_MOST);
+            chain[t].on = kept_chain[t][1] != 0;
         }
-    int tracks = n == KEPT_WORDS && v[0] == KEPT_VERSION ? TRACKS : n == KEPT_V2_WORDS && v[0] == 2 ? STOCK_TRACKS : 0;
-    if (tracks) {
-        for (int t = 0; t < tracks; ++t) {
-            chain[t].amount = held_to(v[1 + 2 * t], AMOUNT_MOST);
-            chain[t].on = v[2 + 2 * t] != 0;
-        }
-        for (int p = 0; p < tracks * SLOTS; ++p) {
-            const int* w = v + 1 + 2 * tracks + KEPT_PLACE * p;
-            if (is_pack(w[0])) {                        // a pack's effect: by number while its name matches, else by name
-                u32 sum = (u32)w[5 + NAME_WORD];
-                const Op1fRackEntry* e = rack_entry((unsigned)(w[0] - PACK0));
-                int type = 0;
-                if (pack_usable(e) && name_sum(e->effect->head.name) == sum) type = w[0];
-                else {
-                    unsigned count = 0;
-                    const Op1fRackEntry* f = rack_list(&count);
-                    for (unsigned i = 0; f && i < count; ++i, f = (const Op1fRackEntry*)((const char*)f + f->bytes))
-                        if (pack_usable(f) && name_sum(f->effect->head.name) == sum) { type = PACK0 + (int)f->id; break; }
-                }
-                set_effect(p, type);
-                if (type) {
-                    const Op1fEffect* fe = rack_entry((unsigned)(type - PACK0))->effect;
-                    for (unsigned i = 0; i < fe->count; ++i) {
-                        int span = fe->params[i].high - fe->params[i].low;
-                        want[p].words[i] = (u32)held_to(w[5 + i], span) << 16;
-                    }
-                }
-                want[p].amount = held_to(w[3], AMOUNT_MOST);
-                want[p].bypass = w[4] != 0;
-                continue;
-            }
-            set_effect(p, w[0] < (int)EFFECT_COUNT ? w[0] : 0);
-            want[p].a = held_to(w[1], EFFECTS[want[p].type].most_a);
-            want[p].b = held_to(w[2], EFFECTS[want[p].type].most_b);
-            want[p].amount = held_to(w[3], AMOUNT_MOST);
-            want[p].bypass = w[4] != 0;
-            if (EFFECTS[want[p].type].stock >= 0) load_words(p, w + 5);
-        }
+        for (int i = 0; i < n; ++i) load_place(kept_place[i][0], &kept_place[i][1]);
     }
     for (int p = 0; p < PLACES; ++p) shed[p] = 0;      // another tape: the valve opens
     tripped = 0;
@@ -1110,29 +1164,29 @@ static void tape_load() {
         texts += kept_text[p][0] != 0;
     }
     if (kg > 0 || texts) op1f_log(3, LOG_FILE, 37, "insert: the tape's kept texts (answer %d): %d places", kg, texts);
-    op1f_log(3, LOG_FILE, 2, "insert: a tape's chains (answer %d, %d numbers, version %d): A/B %d/%d %d/%d %d/%d %d/%d, 5-8 %d/%d %d/%d %d/%d %d/%d", got, n, n > 0 ? v[0] : -1,
-             want[0].type, want[1].type, want[2].type, want[3].type, want[4].type, want[5].type, want[6].type, want[7].type,
-             want[8].type, want[9].type, want[10].type, want[11].type, want[12].type, want[13].type, want[14].type, want[15].type);
+    op1f_log(3, LOG_FILE, 2, "insert4: a tape's chains (answer %d, %d places)", got, n);
 }
 
 static void tape_keep(u32 ms) {
     if (!dirty || !have_tape || load_told || ms - dirty_ms < (u32)SAVE_MS) return;
     char* p = text;
     *p++ = '[';
-    p = put_number(p, KEPT_VERSION);
-    for (int t = 0; t < TRACKS; ++t) {
-        *p++ = ','; p = put_number(p, (u32)chain[t].amount);
-        *p++ = ','; p = put_number(p, chain[t].on ? 1u : 0u);
-    }
+    p = put_number(p, KEPT4_VERSION);
+    *p++ = ','; *p++ = '"';
+    for (int t = 0; t < TRACKS; ++t) { p = put_hex(p, (u32)chain[t].amount, 2); p = put_hex(p, chain[t].on ? 1u : 0u, 1); }
+    *p++ = '"'; *p++ = ','; *p++ = '"';
     for (int q = 0; q < PLACES; ++q) {
         const Want* w = &want[q];
-        *p++ = ','; p = put_number(p, (u32)w->type);
-        *p++ = ','; p = put_number(p, (u32)w->a);
-        *p++ = ','; p = put_number(p, (u32)w->b);
-        *p++ = ','; p = put_number(p, (u32)w->amount);
-        *p++ = ','; p = put_number(p, w->bypass ? 1u : 0u);
-        for (int i = 0; i < WORDS; ++i) { *p++ = ','; p = put_number(p, w->words[i] >> 16); }
+        if (!w->type) continue;                         // only the places that hold an effect
+        p = put_hex(p, (u32)q, 2);
+        p = put_hex(p, (u32)w->type, 3);
+        p = put_hex(p, (u32)w->a, 2);
+        p = put_hex(p, (u32)w->b, 2);
+        p = put_hex(p, (u32)w->amount, 2);
+        p = put_hex(p, w->bypass ? 1u : 0u, 1);
+        for (int i = 0; i < WORDS; ++i) p = put_hex(p, w->words[i] >> 16, 4);
     }
+    *p++ = '"';
     *p++ = ']';
     *p = 0;
     {   // the kept texts first: a NOT_NOW leaves both for the next frame
@@ -1175,7 +1229,8 @@ static int view, view_place;                            // VIEW_OWN: which place
 // passed over); a click of that knob picks, help or a click of another knob closes it with nothing changed, as does
 // another track.
 static int list_knob = -1, list_at, list_rest, list_moved, list_track = -1;
-static int held[KNOBS], held_shift[KNOBS];
+static int held[KNOBS], held_shift[KNOBS], held_moved[KNOBS];
+static int controls;                                    // insert4: the chain page shows the chain's controls (shift + help)
 
 static int width_of(const char* s, int scale) { int n = 0; while (s[n]) ++n; return n ? (6 * n - 1) * scale : 0; }
 
@@ -1217,28 +1272,34 @@ static void track_numbers(void* canvas, int track) {
     }
 }
 
+static const unsigned* const SLOT_COLOUR[SLOTS] = { &BLUE, &OCHRE, &GREY, &RED };
+static const char* const SLOT_NAME[SLOTS] = { "SLOT A", "SLOT B", "SLOT C", "SLOT D" };
+enum { CARD_W = 112, CARD_Y = 50, CARD_H = 112 };
+
+// One slot's card, under its knob: the letter, what it is, the effect's name, its amount.
 static void card(void* canvas, int x, int p, unsigned colour, const char* letter) {
     const Want* w = &want[p];
     int type = slot_type(w->type);
     const Effect* fx = &EFFECTS[is_pack(type) ? 0 : type];
     const char* name = name_of(type);
     int quiet = !w->type || w->bypass || over[p] || shed[p] || (is_pack(type) && !pack_slot[p]);
-    frame_box(canvas, x, 54, 212, 104, quiet ? DARK : colour);
-    op1f_paint_text(canvas, x + 10, 62, letter, colour, 2);
-    const char* kind = !w->type ? "" : is_pack(type) ? (pack_ready[p] ? "PACK" : "PACK: NOT READY") : fx->stock >= 0 ? "UNIT" : "INSERT";
+    frame_box(canvas, x, CARD_Y, CARD_W, CARD_H, quiet ? DARK : colour);
+    op1f_paint_text(canvas, x + 8, CARD_Y + 8, letter, colour, 2);
+    const char* kind = !w->type ? "" : is_pack(type) ? (pack_ready[p] ? "PACK" : "NOT READY") : fx->stock >= 0 ? "UNIT" : "INSERT";
     if (w->bypass && w->type) kind = "BYPASS";
     if (is_pack(type) && !pack_slot[p] && !over[p]) kind = "NO PLACE";
     if (over[p] && w->type) kind = "OVER BUDGET";
     if (shed[p] && w->type) kind = "OVERLOAD";
-    op1f_paint_text(canvas, x + 202 - width_of(kind, 1), 64, kind, GREY, 1);
-    int scale = width_of(name, 3) <= 192 ? 3 : width_of(name, 2) <= 192 ? 2 : 1;
-    op1f_paint_text(canvas, x + 10, 86, name, quiet ? GREY : LIGHT, scale);
+    op1f_paint_text(canvas, x + CARD_W - 8 - width_of(kind, 1), CARD_Y + 12, kind, GREY, 1);
+    int room_ = CARD_W - 16;
+    int scale = width_of(name, 2) <= room_ ? 2 : 1;
+    op1f_paint_text(canvas, x + 8, CARD_Y + 42, name, quiet ? GREY : LIGHT, scale);   // 16 letters at most fit at 1
     if (!w->type) return;
     char n[8];
     put_number(n, (u32)((w->amount * 100) >> 6));
-    op1f_paint_text(canvas, x + 10, 124, "AMOUNT", colour, 1);
-    op1f_paint_text(canvas, x + 202 - width_of(n, 1), 124, n, LIGHT, 1);
-    bar_at(canvas, x + 10, 138, 192, w->amount, AMOUNT_MOST, quiet ? DARK : colour);
+    op1f_paint_text(canvas, x + 8, CARD_Y + 76, "AMOUNT", colour, 1);
+    op1f_paint_text(canvas, x + CARD_W - 8 - width_of(n, 1), CARD_Y + 76, n, LIGHT, 1);
+    bar_at(canvas, x + 8, CARD_Y + 90, CARD_W - 16, w->amount, AMOUNT_MOST, quiet ? DARK : colour);
 }
 
 static void paint_chain(void* canvas, int track) {
@@ -1251,6 +1312,7 @@ static void paint_chain(void* canvas, int track) {
     else { n[0] = 'O'; n[1] = 'F'; n[2] = 'F'; n[3] = 0; }
     op1f_paint_text(canvas, 468 - width_of(n, 3), 22, n, c->on ? LIGHT : GREY, 3);
     if (tripped) words(canvas, 300, 22, "OVERLOAD: TURN A KNOB", RED, 1);   // some slot faded out by the valve
+    if (bounce_mask >> track & 1u) op1f_paint_text(canvas, 262, 34, "LIVE BOUNCE", RED, 1);
     {   // the budget: what all tracks' slots cost, in thousands of cycles a block
         char line[32], *q = line;
         const char* head = "COST ";
@@ -1261,25 +1323,36 @@ static void paint_chain(void* canvas, int track) {
         const char* tail = "K / 145K";
         while (*tail) *q++ = *tail++;
         *q = 0;
-        op1f_paint_text(canvas, 300, 10, line, cost_now(-1) > BUDGET - 20000 ? RED : GREY, 1);
+        op1f_paint_text(canvas, 262, 10, line, cost_now(-1) > BUDGET - 20000 ? RED : GREY, 1);
     }
-    card(canvas, 12, track * SLOTS, BLUE, "A");
-    card(canvas, 256, track * SLOTS + 1, OCHRE, "B");
-    op1f_paint_box(canvas, 230, 104, 20, 2, GREY);      // A then B
-    op1f_paint_box(canvas, 244, 100, 2, 10, GREY);
-    words(canvas, COLUMN[0], 178, "A AMOUNT", BLUE, 1);
-    words(canvas, COLUMN[1], 178, "B AMOUNT", OCHRE, 1);
-    words(canvas, COLUMN[2], 178, "CLICK: SWAP", GREY, 1);
-    words(canvas, COLUMN[2], 188, "SHIFT + CLICK: PRINT", GREY, 1);
-    words(canvas, COLUMN[3], 178, "CHAIN AMOUNT", RED, 1);
-    words(canvas, 240, 198, "CLICK: ITS PAGE    SHIFT + CLICK: BYPASS    PRESS AND TURN: PICK", DARK, 1);
+    static const char* const LETTER[SLOTS] = { "A", "B", "C", "D" };
+    for (int k = 0; k < SLOTS; ++k) {
+        int x = COLUMN[k] - CARD_W / 2;
+        card(canvas, x, track * SLOTS + k, *SLOT_COLOUR[k], LETTER[k]);
+        if (k) op1f_paint_box(canvas, x - 6, CARD_Y + CARD_H / 2, 4, 2, GREY);   // A then B then C then D
+    }
+    if (controls) {
+        words(canvas, COLUMN[0], 172, "CHAIN AMOUNT", BLUE, 1);
+        words(canvas, COLUMN[0], 182, "CLICK: ON/OFF", BLUE, 1);
+        words(canvas, COLUMN[1], 172, "CLICK: AMOUNTS", OCHRE, 1);
+        words(canvas, COLUMN[1], 182, "BACK TO 100", OCHRE, 1);
+        words(canvas, COLUMN[2], 172, "SHIFT + CLICK:", GREY, 1);
+        words(canvas, COLUMN[2], 182, "PRINT", GREY, 1);
+        words(canvas, COLUMN[3], 172, "CLICK:", RED, 1);
+        words(canvas, COLUMN[3], 182, bounce_mask >> track & 1u ? "BOUNCE OFF" : "LIVE BOUNCE", RED, 1);
+        words(canvas, 240, 198, "CHAIN CONTROLS    HELP: BACK TO THE SLOTS", LIGHT, 1);
+        return;
+    }
+    for (int k = 0; k < SLOTS; ++k) words(canvas, COLUMN[k], 172, "AMOUNT", *SLOT_COLOUR[k], 1);
+    words(canvas, 240, 184, "CLICK: PAGE   SHIFT + CLICK: BYPASS   PRESS + TURN: PICK", DARK, 1);
+    words(canvas, 240, 196, "SHIFT + PRESS + TURN: MOVE   SHIFT + HELP: CHAIN, PRINT, BOUNCE", DARK, 1);
 }
 
-// The list over the page while blue or ochre is held and turned: eight names around the cursor.
+// The list over the page while a knob is held and turned: eight names around the cursor.
 static void paint_list(void* canvas, int track) {
     track_numbers(canvas, track);
-    unsigned colour = list_knob == BLUE_K ? BLUE : OCHRE;
-    op1f_paint_text(canvas, 468 - width_of("SLOT A", 1), 4, list_knob == BLUE_K ? "SLOT A" : "SLOT B", colour, 1);
+    unsigned colour = *SLOT_COLOUR[list_knob & SLOT_MASK];
+    op1f_paint_text(canvas, 468 - width_of("SLOT A", 1), 4, SLOT_NAME[list_knob & SLOT_MASK], colour, 1);
     int x0 = tracks_here() > STOCK_TRACKS ? 212 : 150;  // eight track numbers end near 205: the list starts right of them (version 14 ran over 6-8's marks)
     for (int row = -3; row <= 4; ++row) {               // from 36 down: clear of the eight track numbers (version 12 drew row -4 under them)
         int i = list_at + row;
@@ -1287,7 +1360,7 @@ static void paint_list(void* canvas, int track) {
         int type = list_types[i];
         int y = 96 + row * 20;
         const Effect* fx = &EFFECTS[is_pack(type) ? 0 : type];
-        int base = track * SLOTS + (list_knob == BLUE_K ? 0 : 1);
+        int base = track * SLOTS + (list_knob & SLOT_MASK);
         int room_ = !is_pack(type) || type == want[base].type || pack_room(base);
         int can = offered(type) && fits(base, type) && room_;
         unsigned c = !can ? DARK : row == 0 ? LIGHT : GREY;
@@ -1305,7 +1378,7 @@ static void paint_pack(void* canvas, int p) {
     const Op1fRackEntry* en = rack_entry((unsigned)(w->type - PACK0));
     const char* name = name_of(w->type);
     op1f_paint_text(canvas, 468 - width_of(name, 3), 10, name, LIGHT, 3);
-    op1f_paint_text(canvas, 468 - width_of("SLOT A", 1), 40, (p & 1) ? "SLOT B" : "SLOT A", (p & 1) ? OCHRE : BLUE, 1);
+    op1f_paint_text(canvas, 468 - width_of("SLOT A", 1), 40, SLOT_NAME[p & SLOT_MASK], *SLOT_COLOUR[p & SLOT_MASK], 1);
     if (!pack_usable(en)) { words(canvas, 240, 100, "NOT ON THIS UNIT", GREY, 2); return; }
     static const unsigned* const KNOB_COLOUR[KNOBS] = { &BLUE, &OCHRE, &GREY, &RED };
     char n[8];
@@ -1332,7 +1405,7 @@ static void paint_own(void* canvas, int track) {
     const Want* w = &want[p];
     const Effect* fx = &EFFECTS[effect_of(w->type)];
     op1f_paint_text(canvas, 468 - width_of(fx->name, 3), 10, fx->name, LIGHT, 3);
-    op1f_paint_text(canvas, 468 - width_of("SLOT A", 1), 40, (p & 1) ? "SLOT B" : "SLOT A", (p & 1) ? OCHRE : BLUE, 1);
+    op1f_paint_text(canvas, 468 - width_of("SLOT A", 1), 40, SLOT_NAME[p & SLOT_MASK], *SLOT_COLOUR[p & SLOT_MASK], 1);
     char n[8];
     if (fx->label_a) {
         put_number(n, (u32)(fx->show_a ? fx->show_a(w->a) : w->a));
@@ -1408,7 +1481,7 @@ static void valve_frame() {
     seen = asked;
     int best = -1, most_cost = 0;
     for (int p = 0; p < PLACES; ++p) {
-        if (shed[p] || !want[p].type || want[p].bypass || over[p] || !place_here(p) || !chain[p >> 1].on) continue;
+        if (shed[p] || !want[p].type || want[p].bypass || over[p] || !place_here(p) || !chain[p >> SLOT_BITS].on) continue;
         if (is_pack(want[p].type) && !pack_slot[p]) continue;
         int c = cost_of(want[p].type);
         if (c > most_cost) { most_cost = c; best = p; }
@@ -1422,7 +1495,7 @@ static void valve_frame() {
     none_said = 0;
     shed[best] = 1;
     tripped = 1;
-    op1f_log(2, LOG_FILE, 7, "insert valve: the blocks come late: track %d slot %c %s faded out (%d cycles; insert most of late %u)", (best >> 1) + 1, 'A' + (best & 1),
+    op1f_log(2, LOG_FILE, 7, "insert valve: the blocks come late: track %d slot %c %s faded out (%d cycles; insert most of late %u)", (best >> SLOT_BITS) + 1, 'A' + (best & SLOT_MASK),
              name_of(want[best].type), most_cost, recent_most);
 }
 
@@ -1474,6 +1547,30 @@ static void list_pick(int base, int k, int track, u32 ms) {
 // One knob event of insert's page, in order.
 static int pr_input(const KnobEvent* e, int track, u32 ms);
 static int print_paint(void* canvas, int track);
+// Two places of a track change places, effect, words, instance and kept text and all.
+static void swap_places(int pa, int pb) {
+    Want* A = &want[pa];
+    Want* B = &want[pb];
+    Want tmp = *A; *A = *B; *B = tmp;
+    int ka = pack_slot[pa]; pack_slot[pa] = pack_slot[pb]; pack_slot[pb] = ka;   // a pack's instance goes with its effect
+    int pk = placed_key[pa]; placed_key[pa] = placed_key[pb]; placed_key[pb] = pk;
+    char kt[sizeof kept_text[0]];
+    for (unsigned i = 0; i < sizeof kt; ++i) { kt[i] = kept_text[pa][i]; kept_text[pa][i] = kept_text[pb][i]; kept_text[pb][i] = kt[i]; }
+    const int both[2] = { pa, pb };
+    for (int j = 0; j < 2; ++j) {                       // an instance of the same type stays: it takes the words it now has
+        int q = both[j];
+        if (stock[q].type >= 0 && stock[q].type == stock_of(want[q].type))
+            for (int i = 0; i < WORDS; ++i) stock[q].words[i] = want[q].words[i];
+    }
+}
+
+// One knob event of insert's page, in order. The chain page: the four knobs are slots A to D (blue, ochre, grey, red):
+//   turn: the slot's amount (shift: fine); click: its page; shift + click: bypass; press and turn: the list;
+//   shift + press and turn: the slot moves one place left or right in the chain.
+// The chain's controls (shift + help on the chain page; help goes back): blue turn the chain's amount, click the chain
+// on and off; ochre click: every amount back to full; grey shift + click: print (twice); red click: live bounce.
+static int pr_input(const KnobEvent* e, int track, u32 ms);
+static int print_paint(void* canvas, int track);
 static void knob_event(const KnobEvent* e, int track, u32 ms) {
     if (pr_input(e, track, ms)) return;
     if (track < 0 || track >= tracks_here()) return;
@@ -1502,7 +1599,12 @@ static void knob_event(const KnobEvent* e, int track, u32 ms) {
             changed(ms);
             return;
         }
-        if (list_knob >= 0 && view == VIEW_CHAIN) {    // the list is open: its knob moves it, the others do nothing
+        int by = e->shift ? steps : steps * AMOUNT_COARSE;
+        if (controls) {
+            if (k == BLUE_K) { chain[track].amount = held_to(chain[track].amount + by, AMOUNT_MOST); changed(ms); }
+            return;
+        }
+        if (list_knob >= 0) {                           // the list is open: its knob moves it, the others do nothing
             if (k != list_knob) return;
             list_rest += steps;
             int d = 0;
@@ -1512,16 +1614,24 @@ static void knob_event(const KnobEvent* e, int track, u32 ms) {
             list_moved = 1;
             return;
         }
-        if (held[k] && view == VIEW_CHAIN) {            // press and turn opens the list (blue, ochre); shift + press + turn: free
-            if (held_shift[k] || (k != BLUE_K && k != OCHRE_K)) return;
+        if (held[k]) {
+            if (held_shift[k]) {                        // shift + press and turn: the slot moves, once a press
+                if (held_moved[k]) return;
+                int to = k + (steps > 0 ? 1 : -1);
+                held_moved[k] = 1;
+                if (to < 0 || to >= SLOTS) return;
+                swap_places(base + k, base + to);
+                changed(ms);
+                op1f_log(3, LOG_FILE, 11, "insert4: track %d slot %c moved to %c", track + 1, 'A' + k, 'A' + to);
+                return;
+            }
             list_knob = k; list_track = track; list_at = list_index(slot_type(want[base + k].type)); list_rest = 0;
             list_move(base + k, steps > 0 ? 1 : -1);
             list_moved = 1;
             return;
         }
-        int by = e->shift ? steps : steps * AMOUNT_COARSE;
-        if (k == BLUE_K || k == OCHRE_K) { Want* w = &want[base + k]; if (w->type) { w->amount = held_to(w->amount + by, AMOUNT_MOST); changed(ms); } }
-        if (k == RED_K) { chain[track].amount = held_to(chain[track].amount + by, AMOUNT_MOST); changed(ms); }
+        Want* w = &want[base + k];
+        if (w->type) { w->amount = held_to(w->amount + by, AMOUNT_MOST); changed(ms); }
         return;
     }
     if (e->key >= (u32)PRESS0 && e->key < (u32)(PRESS0 + KNOBS)) {
@@ -1529,6 +1639,7 @@ static void knob_event(const KnobEvent* e, int track, u32 ms) {
         if (e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) {
             held[k] = 1;
             held_shift[k] = e->what == (u32)OP1F_DOWN_SHIFT || e->shift;
+            held_moved[k] = 0;
             list_moved = 0;
         } else if (e->what == (u32)OP1F_UP) {
             held[k] = 0;                                // let go: the list stays open
@@ -1539,50 +1650,34 @@ static void knob_event(const KnobEvent* e, int track, u32 ms) {
         int k = (int)e->key - CLICK0;
         int shifted = e->what == (u32)OP1F_DOWN_SHIFT || e->shift;
         if (view == VIEW_OWN) return;
+        if (held_moved[k]) return;                      // the click of a press that moved a slot
+        if (controls) {
+            if (k == BLUE_K && !shifted) {
+                chain[track].on = !chain[track].on;
+                changed(ms);
+            } else if (k == OCHRE_K && !shifted) {
+                for (int s2 = 0; s2 < SLOTS; ++s2) want[base + s2].amount = AMOUNT_MOST;
+                chain[track].amount = AMOUNT_MOST;
+                changed(ms);
+            } else if (k == RED_K && !shifted) {
+                bounce_mask = bounce_mask ^ (1u << track);
+                op1f_log(3, LOG_FILE, 14, "insert4: track %d live bounce %s (tracks %x)", track + 1, (bounce_mask >> track & 1u) ? "on" : "off", bounce_mask);
+                return;
+            } else return;
+            op1f_log(3, LOG_FILE, 13, "insert4: track %d chain %s, chain amount %d", track + 1, chain[track].on ? "on" : "off", chain[track].amount);
+            return;
+        }
         if (list_knob >= 0) {                           // the list open: its knob's click picks, another's closes it
             if (k == list_knob && !shifted) list_pick(base, k, track, ms);
             else list_knob = -1;
             return;
         }
-        if (k == BLUE_K || k == OCHRE_K) {
-            Want* w = &want[base + k];
-            if (!shifted) { open_place(base + k); return; }      // the owner, 2026-12-04: a click opens, shift + click bypasses
-            if (w->type) {
-                w->bypass = !w->bypass;
-                changed(ms);
-                op1f_log(3, LOG_FILE, 12, "insert: track %d slot %c %s", track + 1, 'A' + k, w->bypass ? "bypassed" : "back in");
-            }
-        } else if (k == GREY_K) {
-            if (shifted) return;
-            int ta = want[base].type, aa = want[base].a, ba = want[base].b, ma = want[base].amount, ya = want[base].bypass;
-            u32 wa[WORDS];                              // A and B change places, words and all
-            for (int i = 0; i < WORDS; ++i) wa[i] = want[base].words[i];
-            Want* A = &want[base];
-            Want* B = &want[base + 1];
-            A->type = B->type; A->a = B->a; A->b = B->b; A->amount = B->amount; A->bypass = B->bypass;
-            for (int i = 0; i < WORDS; ++i) A->words[i] = B->words[i];
-            B->type = ta; B->a = aa; B->b = ba; B->amount = ma; B->bypass = ya;
-            for (int i = 0; i < WORDS; ++i) B->words[i] = wa[i];
-            int ka = pack_slot[base];                   // a pack's instance goes with its effect, and its kept text
-            pack_slot[base] = pack_slot[base + 1];
-            pack_slot[base + 1] = ka;
-            int pk = placed_key[base]; placed_key[base] = placed_key[base + 1]; placed_key[base + 1] = pk;
-            char kt[sizeof kept_text[0]];
-            for (unsigned i = 0; i < sizeof kt; ++i) { kt[i] = kept_text[base][i]; kept_text[base][i] = kept_text[base + 1][i]; kept_text[base + 1][i] = kt[i]; }
-            for (int s = 0; s < SLOTS; ++s)              // an instance of the same type stays: it takes the words it now has
-                if (stock[base + s].type >= 0 && stock[base + s].type == stock_of(want[base + s].type))
-                    for (int i = 0; i < WORDS; ++i) stock[base + s].words[i] = want[base + s].words[i];
+        Want* w = &want[base + k];
+        if (!shifted) { open_place(base + k); return; }          // the owner, 2026-12-04: a click opens, shift + click bypasses
+        if (w->type) {
+            w->bypass = !w->bypass;
             changed(ms);
-            op1f_log(3, LOG_FILE, 11, "insert: track %d slots swapped: A %s, B %s", track + 1, name_of(A->type), name_of(B->type));
-        } else if (k == RED_K) {
-            if (shifted) {
-                want[base].amount = want[base + 1].amount = AMOUNT_MOST;
-                chain[track].amount = AMOUNT_MOST;
-            } else {
-                chain[track].on = !chain[track].on;
-            }
-            op1f_log(3, LOG_FILE, 13, "insert: track %d chain %s, amounts %d/%d, chain %d", track + 1, chain[track].on ? "on" : "off", want[base].amount, want[base + 1].amount, chain[track].amount);
-            changed(ms);
+            op1f_log(3, LOG_FILE, 12, "insert: track %d slot %c %s", track + 1, 'A' + k, w->bypass ? "bypassed" : "back in");
         }
     }
 }
@@ -1603,18 +1698,16 @@ static void say(u32 ms) {
     said_taps = taps;
     u32 m = most, all = total, n = timed, e = exact;    // only the audio thread writes these: the line says what was added
     clear = 1;
-    op1f_log(3, LOG_FILE, 1, "insert: A/B %d/%d %d/%d %d/%d %d/%d, amounts %d/%d %d/%d %d/%d %d/%d, bypass %d%d %d%d %d%d %d%d, chains %d/%d %d/%d %d/%d %d/%d, valve %s, closed %u times; %d taps; hook %u, %u since; %u blocks worked, %u the long way, %u cycles at most, %u in all; widest gap %u; packs ran %u, refused %u",
-             want[0].type, want[1].type, want[2].type, want[3].type, want[4].type, want[5].type, want[6].type, want[7].type,
-             want[0].amount, want[1].amount, want[2].amount, want[3].amount, want[4].amount, want[5].amount, want[6].amount, want[7].amount,
-             want[0].bypass, want[1].bypass, want[2].bypass, want[3].bypass, want[4].bypass, want[5].bypass, want[6].bypass, want[7].bypass,
-             chain[0].amount, chain[0].on, chain[1].amount, chain[1].on, chain[2].amount, chain[2].on, chain[3].amount, chain[3].on,
-             tripped ? "closed" : "open", shut, said_taps, count, count - said, n - said_timed, e - said_exact, m, all - said_total, worst_gap, pack_runs, pack_refused);
-    if (tracks_here() > STOCK_TRACKS)
-        op1f_log(3, LOG_FILE, 5, "insert: tracks 5-8 A/B %d/%d %d/%d %d/%d %d/%d, amounts %d/%d %d/%d %d/%d %d/%d, bypass %d%d %d%d %d%d %d%d, chains %d/%d %d/%d %d/%d %d/%d; 8 tracks' block %u",
-                 want[8].type, want[9].type, want[10].type, want[11].type, want[12].type, want[13].type, want[14].type, want[15].type,
-                 want[8].amount, want[9].amount, want[10].amount, want[11].amount, want[12].amount, want[13].amount, want[14].amount, want[15].amount,
-                 want[8].bypass, want[9].bypass, want[10].bypass, want[11].bypass, want[12].bypass, want[13].bypass, want[14].bypass, want[15].bypass,
-                 chain[4].amount, chain[4].on, chain[5].amount, chain[5].on, chain[6].amount, chain[6].on, chain[7].amount, chain[7].on, op1f_ext_share_blocks);
+    op1f_log(3, LOG_FILE, 1, "insert4: valve %s, closed %u times; %d taps; hook %u, %u since; %u blocks worked, %u the long way, %u cycles at most, %u in all; widest gap %u; packs ran %u, refused %u; bounce tracks %x, %u blocks, %u staged",
+             tripped ? "closed" : "open", shut, said_taps, count, count - said, n - said_timed, e - said_exact, m, all - said_total, worst_gap, pack_runs, pack_refused,
+             bounce_mask, bounce_blocks, bounce_staged);
+    for (int t = 0; t < tracks_here(); ++t) {
+        const Want* w = &want[t * SLOTS];
+        if (!w[0].type && !w[1].type && !w[2].type && !w[3].type) continue;
+        op1f_log(3, LOG_FILE, 5, "insert4: track %d: types %d %d %d %d, amounts %d %d %d %d, bypass %d%d%d%d, chain %d/%d",
+                 t + 1, w[0].type, w[1].type, w[2].type, w[3].type, w[0].amount, w[1].amount, w[2].amount, w[3].amount,
+                 w[0].bypass, w[1].bypass, w[2].bypass, w[3].bypass, chain[t].amount, chain[t].on);
+    }
     said_total = all;
     said_timed = n;
     said_exact = e;
@@ -1694,7 +1787,7 @@ static int hosted_said;
 static void hosted_page(int p, u32 ms) {
     if (p < 0 || !op1f_rack_page_show || !&op1f_hosted_2 || !is_pack(want[p].type) || !pack_slot[p] || !pack_ready[p]) {
         hosted_said = 1;
-        if (hosted_place >= 0) op1f_log(3, LOG_FILE, 34, "insert hosted: the page of track %d slot %c ends", (hosted_place >> 1) + 1, 'A' + (hosted_place & 1));
+        if (hosted_place >= 0) op1f_log(3, LOG_FILE, 34, "insert hosted: the page of track %d slot %c ends", (hosted_place >> SLOT_BITS) + 1, 'A' + (hosted_place & SLOT_MASK));
         hosted_up = 0; hosted_place = -1;
         return;
     }
@@ -1719,7 +1812,7 @@ static void hosted_page(int p, u32 ms) {
     int state = answer < 0 ? answer : (answer & (OP1F_HOSTED_PAGE_UP | OP1F_HOSTED_PAGE_READY));   // words changed: not logged
     if (p != last_p || state != hosted_said) {
         last_p = p;
-        op1f_log(3, LOG_FILE, 33, "insert hosted: track %d slot %c %s (rack place %d): page_show answers %d", (p >> 1) + 1, 'A' + (p & 1),
+        op1f_log(3, LOG_FILE, 33, "insert hosted: track %d slot %c %s (rack place %d): page_show answers %d", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK),
                  en->effect->head.name, pack_slot[p] - 1, answer);
         hosted_said = state;
     }
@@ -1745,6 +1838,7 @@ extern "C" void insert4_frame(const Op1fFrame* now) {
         if (by_tap && now->page == &op1f_card_insert4) {
             if (list_knob >= 0) list_knob = -1;         // help over the list: back to the chain, nothing changed
             else if (view == VIEW_OWN) view = VIEW_CHAIN;
+            else if (controls) controls = 0;            // insert4: from the chain's controls back to the slots
             else op1f_page_close(&op1f_card_insert4);
         } else if (now->page != &op1f_card_insert4) {
             if (by_tap) view = VIEW_CHAIN;              // a reopen by the frame function keeps the view it set
@@ -1756,9 +1850,18 @@ extern "C" void insert4_frame(const Op1fFrame* now) {
         asked_ms = now->ms;
         op1f_page_show(&op1f_card_insert4, 0, 0);        // the base's blank page, painted each frame
     }
+    {
+        static int seen_shift_taps;
+        int st = shift_taps;
+        if (st != seen_shift_taps) {
+            seen_shift_taps = st;
+            if (now->page == &op1f_card_insert4 && view == VIEW_CHAIN) { list_knob = -1; controls = !controls; }
+        }
+    }
     if (now->page != &op1f_card_insert4) {               // the page is away: nothing is held, no list
         for (int k = 0; k < KNOBS; ++k) held[k] = 0;
         list_knob = -1;
+        controls = 0;
     }
     tape_load();
     budget_frame();
@@ -1801,7 +1904,7 @@ extern "C" void insert4_frame(const Op1fFrame* now) {
             int hosted = has_wagons(en->effect) && op1f_rack_place && op1f_rack_kept && &op1f_hosted_1;
             if (hosted && placed_key[p] != key) {
                 int pa = op1f_rack_place(&op1f_card_insert4, which, (unsigned)OP1F_PLACE_NONE, kept_text[p][0] ? kept_text[p] : 0);
-                op1f_log(3, LOG_FILE, 35, "insert packs: track %d slot %c %s at rack place %u handed its kept text '%s': answers %d", (p >> 1) + 1, 'A' + (p & 1),
+                op1f_log(3, LOG_FILE, 35, "insert packs: track %d slot %c %s at rack place %u handed its kept text '%s': answers %d", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK),
                          en->effect->head.name, which, kept_text[p], pa);
                 if (pa != OP1F_NOT_NOW) placed_key[p] = key;
             }
@@ -1820,13 +1923,13 @@ extern "C" void insert4_frame(const Op1fFrame* now) {
                     if (!same) {
                         for (unsigned i = 0; i < sizeof got; ++i) kept_text[p][i] = got[i];
                         changed(now->ms);
-                        op1f_log(3, LOG_FILE, 36, "insert packs: track %d slot %c %s kept text now '%s'", (p >> 1) + 1, 'A' + (p & 1), en->effect->head.name, got);
+                        op1f_log(3, LOG_FILE, 36, "insert packs: track %d slot %c %s kept text now '%s'", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK), en->effect->head.name, got);
                     }
                 }
             }
             if (answer != last_answer[p]) {
                 last_answer[p] = answer;
-                op1f_log(3, LOG_FILE, 25, "insert packs: track %d slot %c %s (id %d, %u cycles declared): ready answers %d", (p >> 1) + 1, 'A' + (p & 1),
+                op1f_log(3, LOG_FILE, 25, "insert packs: track %d slot %c %s (id %d, %u cycles declared): ready answers %d", (p >> SLOT_BITS) + 1, 'A' + (p & SLOT_MASK),
                          en->effect->head.name, type - PACK0, en->effect->cycles, answer);
             }
         }
@@ -1853,8 +1956,8 @@ extern "C" void insert4_frame(const Op1fFrame* now) {
             }
         // T1 to T4 still reach the tape's controller over a place's page: the page follows the selected track, to the
         // same slot's page of that track (the unit's or insert's), else to the chain page.
-        if (fxpage_screen && track != (fxpage_place >> 1)) {
-            int s = fxpage_place & 1;
+        if (fxpage_screen && track != (fxpage_place >> SLOT_BITS)) {
+            int s = fxpage_place & SLOT_MASK;
             int q = track >= 0 && track < tracks_here() ? track * SLOTS + s : -1;
             if (!(q >= 0 && fxpage_open(q))) {
                 fxpage_end();
@@ -1867,8 +1970,8 @@ extern "C" void insert4_frame(const Op1fFrame* now) {
     }
     // A pack's effect's own page over insert's (base 57) counts as insert's page: the frame names the effect's card then.
     int ours = now->page == &op1f_card_insert4 || (view == VIEW_OWN && hosted_place >= 0 && hosted_place == view_place && now->mode == (u32)MODE_TAPE);
-    if (ours && view == VIEW_OWN && track != (view_place >> 1)) {    // insert's own page follows too
-        int s = view_place & 1;
+    if (ours && view == VIEW_OWN && track != (view_place >> SLOT_BITS)) {    // insert's own page follows too
+        int s = view_place & SLOT_MASK;
         int q = track >= 0 && track < tracks_here() ? track * SLOTS + s : -1;
         int type = q >= 0 ? slot_type(want[q].type) : 0;
         if (has_own_page(type)) view_place = q;

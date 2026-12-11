@@ -350,7 +350,7 @@ static void pr_start(int t, u32 ms) {
     pr_reset_instances(t);
     pr.msg = PRM_NONE;
     op1f_log(3, LOG_FILE, 61, "print: track %d starts: %d mapped chunk(s) up to %d, gain %d, inverse %d, chain amount %d, slots A %d/%d B %d/%d (type/amount), %d chunks free",
-             t + 1, pr.mapped_total, pr.last_mapped, pr.gain, pr.inverse, pr.chain_amount, pr.ran[0] ? slot[t * 2].type : 0, pr.amount[0], pr.ran[1] ? slot[t * 2 + 1].type : 0, pr.amount[1], (int)PRINT_COUNT_FREE());
+             t + 1, pr.mapped_total, pr.last_mapped, pr.gain, pr.inverse, pr.chain_amount, pr.ran[0] ? slot[t * SLOTS].type : 0, pr.amount[0], pr.ran[1] ? slot[t * SLOTS + 1].type : 0, pr.amount[1], (int)PRINT_COUNT_FREE());
 }
 
 // The gesture and every key while a print is up. Answers 1 when the event is taken. A click of a knob arrives as four events
@@ -374,7 +374,7 @@ static int pr_input(const KnobEvent* e, int track, u32 ms) {
         pr.state = PR_IDLE;                                      // any other key: cancelled, and the key is taken
         return 1;
     }
-    if (click_grey && shifted && view == VIEW_CHAIN && list_knob < 0) {
+    if (click_grey && shifted && view == VIEW_CHAIN && list_knob < 0 && controls) {
         int why = pr_check(track, 0);
 #ifdef PRINT_TEST_LOG
         op1f_log(3, LOG_FILE, 70, "print: arm asked, track %d: check says %d (%s)", track + 1, why, PR_TEXT[why]);
@@ -383,7 +383,7 @@ static int pr_input(const KnobEvent* e, int track, u32 ms) {
         pr.state = PR_ARMED; pr.armed_ms = ms; pr.armed_track = track; pr.msg = PRM_NONE;
         return 1;
     }
-    if (grey_part && shifted && !is_up && view == VIEW_CHAIN) return 1;   // the press events of a shift + grey click that may arm: nothing
+    if (grey_part && shifted && !is_up && view == VIEW_CHAIN && controls) return 1;   // the press events of a shift + grey click that may arm: nothing
     return 0;
 }
 

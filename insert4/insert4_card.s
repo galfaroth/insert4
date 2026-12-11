@@ -32,12 +32,13 @@ op1f_card_insert4:
     .long 0
     .long 0
     .long op1f_card_insert4_asks
-    .long 1
+    .long 2
 .size op1f_card_insert4, .-op1f_card_insert4
 .global op1f_card_insert4_asks
 .type op1f_card_insert4_asks, STT_OBJECT
 op1f_card_insert4_asks:
     .long 6, 324, op1f_card_insert4_ask_0
+    .long 3, 44, op1f_card_insert4_ask_1
 .size op1f_card_insert4_asks, .-op1f_card_insert4_asks
 .global op1f_card_insert4_ask_0
 .type op1f_card_insert4_ask_0, STT_OBJECT
@@ -57,3 +58,16 @@ op1f_card_insert4_ask_0:
     .long 4
     .fill 216, 1, 0
 .size op1f_card_insert4_ask_0, .-op1f_card_insert4_ask_0
+.global op1f_card_insert4_ask_1
+.type op1f_card_insert4_ask_1, STT_OBJECT
+op1f_card_insert4_ask_1:
+    .long 44
+    .ascii "bounce"
+    .fill 10, 1, 0
+    .long 0
+    .long 0
+    .long 1
+    .long 1500
+    .long 0
+    .long insert4_bounce
+.size op1f_card_insert4_ask_1, .-op1f_card_insert4_ask_1

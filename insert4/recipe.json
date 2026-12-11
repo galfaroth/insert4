@@ -1,5 +1,5 @@
 {
- "about": "insert4: a fork of booboono1's insert (MIT) with four effect slots on each tape track instead of two: tracks 1 to 4, and 5 to 8 with 8 tracks. The unit's own effects, the packs' effects (their own pages with base 58) and its own low-pass and level. In tape mode a short press of the help key opens the chain page; the four knobs are slots A to D. A long press of the grey knob with shift prints a track's chain into its audio (tape + undo brings the old audio back). Not beside insert: both change the same places.",
+ "about": "insert4: a fork of booboono1's insert (MIT) with four effect slots on each tape track instead of two: tracks 1 to 4, and 5 to 8 with 8 tracks. The unit's own effects, the packs' effects (their own pages) and its own low-pass and level. In tape mode a short press of the help key opens the chain page; the four knobs are slots A to D. Shift + help there: the chain's amount and on/off, print (the chain into the track's audio, undo brings it back), and live bounce (the track's sound after its chain goes to the recording, so another track records it while you play the knobs). Not beside insert: both change the same places.",
  "name": "insert4",
  "version": 1,
  "interface": 1,
@@ -39,6 +39,15 @@
       ]
      }
     ]
+   },
+   {
+    "kind": "stage",
+    "name": "bounce",
+    "point": "instrument",
+    "cycles": 1500,
+    "listens": false,
+    "memory": null,
+    "process": "insert4_bounce"
    }
   ]
  },
