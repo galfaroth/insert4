@@ -1,0 +1,49 @@
+{
+ "about": "insert4: a fork of booboono1's insert (MIT) with four effect slots on each tape track instead of two: tracks 1 to 4, and 5 to 8 with 8 tracks. The unit's own effects, the packs' effects (their own pages with base 58) and its own low-pass and level. In tape mode a short press of the help key opens the chain page; the four knobs are slots A to D. A long press of the grey knob with shift prints a track's chain into its audio (tape + undo brings the old audio back). Not beside insert: both change the same places.",
+ "name": "insert4",
+ "version": 1,
+ "interface": 1,
+ "build": "build_track_insert4",
+ "sources": [
+  "insert4/insert4.s",
+  "insert4/insert4.cpp",
+  "insert4/insert4_card.s",
+  "insert4/insert4_table.s"
+ ],
+ "works_with": [],
+ "serves": [],
+ "exports": [],
+ "pictures": [],
+ "card": {
+  "level": 8,
+  "frame": "insert4_frame",
+  "pick": null,
+  "pictures": false,
+  "input": "insert4_input",
+  "asks": [
+   {
+    "kind": "keeps",
+    "name": "insert4",
+    "changed": "insert4_changed",
+    "keys": [
+     {
+      "name": "insert4_fx",
+      "files": [
+       "tape"
+      ]
+     },
+     {
+      "name": "insert4_kept",
+      "files": [
+       "tape"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "marks": [],
+ "named": true,
+ "sum": true,
+ "path": null
+}

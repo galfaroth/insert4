@@ -1,0 +1,146 @@
+{
+ "schema": 2,
+ "id": "op1f-1.7.3-insert4",
+ "device": "OP-1 Field",
+ "firmware_version": "1.7.3+0",
+ "cpu": "bf703",
+ "about": [
+  "The one place where the pack `insert4` changes OS 1.7.3+0 of the OP-1 Field. No byte of the firmware is in this file."
+ ],
+ "stock_sha256": "d134eb1ac7ad88e8370d988329cd5d7419f016005b1d269034f9cf7166fad0ec",
+ "stock_bytes": 2079016,
+ "module_base": "0x8d2e4234",
+ "reserved_bytes": 2097152,
+ "patches": [
+  {
+   "address": "0x8f01f4e0",
+   "length": 8,
+   "sum": "0x5137f483",
+   "group": "insert4",
+   "name": "The entry of the tape mixer, which filters the stereo sums of the tape. The tape's audio driver is its one caller."
+  },
+  {
+   "address": "0x8d515cea",
+   "length": 8,
+   "sum": "0x4d2eefc1",
+   "group": "insert4",
+   "name": "An effect page's update, synth: the load of the slots' block of eight words (P2 = 0x119036e0), before the slot's offset in P1 is added."
+  },
+  {
+   "address": "0x8d5159da",
+   "length": 8,
+   "sum": "0x4672a8fc",
+   "group": "insert4",
+   "name": "An effect page's update, drum: the load of the slots' block (P2 = 0x119039e0), before the slot's offset in P1 is added."
+  },
+  {
+   "address": "0x8d515d86",
+   "length": 8,
+   "sum": "0xbe65dd10",
+   "group": "insert4",
+   "name": "An effect page's update, synth: the load of the slots' effect types (P0 = 0x11904794), before the slot's offset in P1 is added."
+  },
+  {
+   "address": "0x8d515a76",
+   "length": 8,
+   "sum": "0x1e57722e",
+   "group": "insert4",
+   "name": "An effect page's update, drum: the load of the slots' effect types (P0 = 0x119047b4), before the slot's offset in P1 is added."
+  },
+  {
+   "address": "0x8d515552",
+   "length": 8,
+   "sum": "0x67548250",
+   "group": "insert4",
+   "name": "An effect page's update: the load of the effects' meter table (P2 = 0x119047d4), before the page's offset in P5 is added."
+  },
+  {
+   "address": "0x8d5042a8",
+   "length": 8,
+   "sum": "0x306e025e",
+   "group": "insert4",
+   "name": "The synth's question whether a slot's effect is on (its fx_active byte, 0x84a0154c + slot), which every effect page asks to draw FX OFF: its first load (R1 = 0x84a0154c). The audio thread reads the byte itself, not through it."
+  },
+  {
+   "address": "0x8d504278",
+   "length": 8,
+   "sum": "0x607755c1",
+   "group": "insert4",
+   "name": "The same question of the drum (0x84a0155c + slot): its first load (R1 = 0x84a0155c)."
+  }
+ ],
+ "image": [],
+ "tables": [
+  {
+   "file": "insert4/insert4_table.s",
+   "part": "insert4",
+   "symbol": "op1f_boot_table",
+   "entries": [
+    {
+     "address": "0x8f01f4e0",
+     "form": "jump",
+     "target": "op1f_insert4_entry",
+     "room": "op1f_insert4_room",
+     "copies": 8,
+     "does": "Calls ours at the point where the tracks' outputs and the sums are ready, then goes on into the firmware's function through a trampoline of eight bytes."
+    },
+    {
+     "address": "0x8d515cea",
+     "form": "jump",
+     "target": "op1f_insert4_fxread_synth_entry",
+     "room": "op1f_insert4_room_synth",
+     "copies": 8,
+     "does": "While insert shows a tape track's stock page, P1 is set so that the page reads the track's words; then the load as it was."
+    },
+    {
+     "address": "0x8d5159da",
+     "form": "jump",
+     "target": "op1f_insert4_fxread_drum_entry",
+     "room": "op1f_insert4_room_drum",
+     "copies": 8,
+     "does": "The same for the drum's block."
+    },
+    {
+     "address": "0x8d515d86",
+     "form": "jump",
+     "target": "op1f_insert4_fxtype_synth_entry",
+     "room": "op1f_insert4_room_tsynth",
+     "copies": 8,
+     "does": "While insert shows a tape track's stock page, P1 is set so that the page reads the track's type; then the load as it was."
+    },
+    {
+     "address": "0x8d515a76",
+     "form": "jump",
+     "target": "op1f_insert4_fxtype_drum_entry",
+     "room": "op1f_insert4_room_tdrum",
+     "copies": 8,
+     "does": "The same for the drum's types."
+    },
+    {
+     "address": "0x8d515552",
+     "form": "jump",
+     "target": "op1f_insert4_fxmeter_entry",
+     "room": "op1f_insert4_room_meter",
+     "copies": 8,
+     "does": "While insert shows a tape track's stock page, the track's meter table less the firmware's is added to P5, so the page draws the track's meters; then the load as it was."
+    },
+    {
+     "address": "0x8d5042a8",
+     "form": "jump",
+     "target": "op1f_insert4_fxon_synth_entry",
+     "room": "op1f_insert4_room_fxon_synth",
+     "copies": 8,
+     "does": "While insert shows a tape track's stock page, the synth's question whether its effect is on answers 1, so the page never shows the sound's FX OFF over the track's effect; else the load as it was."
+    },
+    {
+     "address": "0x8d504278",
+     "form": "jump",
+     "target": "op1f_insert4_fxon_drum_entry",
+     "room": "op1f_insert4_room_fxon_drum",
+     "copies": 8,
+     "does": "The same for the drum's question."
+    }
+   ]
+  }
+ ]
+}
